@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, Check, Copy, RefreshCw, SlidersHorizontal, Wifi, WifiOff, X } from 'lucide-react';
+import { Bell, Check, Copy, RefreshCw, SlidersHorizontal, Volume2, Wifi, WifiOff, X } from 'lucide-react';
 import { BuzzerConnectionStatus } from '../hooks/useBuzzerHost';
 import { quizAudio } from '../utils/audio';
 
@@ -238,6 +238,18 @@ export const BuzzerStatusControl: React.FC<BuzzerStatusControlProps> = ({
               </div>
               {draftError && <p className="text-[11px] text-rose-400">{draftError}</p>}
             </form>
+
+            <button
+              type="button"
+              onClick={() => {
+                quizAudio.unlockAndStartBgm();
+                quizAudio.playHighPitchBuzzer();
+              }}
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-sky-400/40 bg-sky-500/15 py-2 text-xs font-bold text-sky-200 transition-colors hover:bg-sky-500/25"
+            >
+              <Volume2 className="h-3.5 w-3.5 text-sky-300" />
+              <span>Uji Bunyi Bel</span>
+            </button>
 
             {isLocked && (
               <button

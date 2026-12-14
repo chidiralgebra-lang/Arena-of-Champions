@@ -9,6 +9,10 @@ class QuizAudioEngine {
   private masterGain: GainNode | null = null;
   private bgmGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
+  private buzzerBusGain: GainNode | null = null;
+  private buzzerCompressor: DynamicsCompressorNode | null = null;
+  private buzzerMasterGain: GainNode | null = null;
+  private activeBuzzerStop: (() => void) | null = null;
 
   private isMuted = false;
   private isBgmEnabled = true;
@@ -32,6 +36,12 @@ class QuizAudioEngine {
   private static readonly ROUND3_REVEAL_VOLUME = 0.85;
   private round3RevealAudio: HTMLAudioElement | null = null;
   private round3RevealRestoreTimer: number | null = null;
+
+  // Dedicated Champion celebration screen soundtrack (loops while ChampionModal is open)
+  private static readonly CHAMPION_AUDIO_URL = '/assets/aistudio/The_Gold_Standard_64d7a612.mp3';
+  private static readonly CHAMPION_AUDIO_VOLUME = 0.85;
+  private championAudio: HTMLAudioElement | null = null;
+  private isChampionScreenOpen = false;
 
   // Native Indonesian studio TTS audio cache (/api/tts?cue=correct|wrong)
   private voiceRawBuffers: Partial<Record<'correct' | 'wrong', ArrayBuffer>> = {};
@@ -289,7 +299,7 @@ class QuizAudioEngine {
       if (this.ctx && this.bgmGain) {
         this.bgmGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
       }
-    } else {
+    } else if (!this.isChampionScreenOpen) {
       // Restore synthesized BGM outside Babak 1 if audio context is already unlocked
       if (this.ctx && this.bgmGain) {
         const target = this.isBgmEnabled ? (this.isBgmDucked ? 0.06 : 0.24) : 0;
@@ -312,7 +322,15 @@ class QuizAudioEngine {
     if (this.round1BgmAudio) {
       this.round1BgmAudio.volume = this.getRound1TargetVolume();
     }
-    if (!this.ctx || !this.bgmGain || !this.isBgmEnabled || this.isInRound1) return;
+    if (
+      !this.ctx ||
+      !this.bgmGain ||
+      !this.isBgmEnabled ||
+      this.isInRound1 ||
+      this.isChampionScreenOpen
+    ) {
+      return;
+    }
     const target = ducked ? 0.06 : 0.24;
     this.bgmGain.gain.setTargetAtTime(target, this.ctx.currentTime, ducked ? 0.04 : 0.14);
   }
@@ -478,12 +496,32 @@ class QuizAudioEngine {
       this.masterGain.connect(this.ctx.destination);
 
       this.bgmGain = this.ctx.createGain();
-      this.bgmGain.gain.value = this.isBgmEnabled && !this.isInRound1 ? 0.24 : 0;
+      this.bgmGain.gain.value =
+        this.isBgmEnabled && !this.isInRound1 && !this.isChampionScreenOpen ? 0.24 : 0;
       this.bgmGain.connect(this.masterGain);
 
       this.sfxGain = this.ctx.createGain();
       this.sfxGain.gain.value = 0.7;
       this.sfxGain.connect(this.masterGain);
+
+      // Dedicated high-output buzzer bus protected by a DynamicsCompressorNode
+      // so the quiz-show horn cuts loudly above all other SFX/BGM without harsh clipping
+      this.buzzerMasterGain = this.ctx.createGain();
+      this.buzzerMasterGain.gain.value = this.isMuted ? 0 : 1.0;
+
+      this.buzzerCompressor = this.ctx.createDynamicsCompressor();
+      this.buzzerCompressor.threshold.setValueAtTime(-2.5, this.ctx.currentTime);
+      this.buzzerCompressor.knee.setValueAtTime(3, this.ctx.currentTime);
+      this.buzzerCompressor.ratio.setValueAtTime(20, this.ctx.currentTime);
+      this.buzzerCompressor.attack.setValueAtTime(0.001, this.ctx.currentTime);
+      this.buzzerCompressor.release.setValueAtTime(0.1, this.ctx.currentTime);
+
+      this.buzzerBusGain = this.ctx.createGain();
+      this.buzzerBusGain.gain.value = 1.65;
+
+      this.buzzerBusGain.connect(this.buzzerCompressor);
+      this.buzzerCompressor.connect(this.buzzerMasterGain);
+      this.buzzerMasterGain.connect(this.ctx.destination);
     }
 
     if (this.ctx.state === 'suspended') {
@@ -506,6 +544,10 @@ class QuizAudioEngine {
     this.preloadIndonesianVoiceClips();
     const ctx = this.ensureContext();
     if (!ctx) return;
+    if (this.isChampionScreenOpen) {
+      this.applyChampionAudioPlayback();
+      return;
+    }
     if (this.isInRound1) {
       this.applyRound1BgmPlayback();
       return;
@@ -523,16 +565,27 @@ class QuizAudioEngine {
     this.isMuted = muted;
     if (muted) {
       this.stopVoice();
+      this.stopActiveBuzzer();
       this.stopRound3QuestionReveal();
     }
     const ctx = this.ensureContext();
     if (ctx && this.masterGain) {
       this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.85, ctx.currentTime, 0.04);
     }
-    if (!muted && !this.isInRound1 && this.isBgmEnabled && this.bgmTimer === null) {
+    if (ctx && this.buzzerMasterGain) {
+      this.buzzerMasterGain.gain.setTargetAtTime(muted ? 0 : 1.0, ctx.currentTime, 0.02);
+    }
+    if (
+      !muted &&
+      !this.isInRound1 &&
+      !this.isChampionScreenOpen &&
+      this.isBgmEnabled &&
+      this.bgmTimer === null
+    ) {
       this.startBgmLoop();
     }
     this.applyRound1BgmPlayback();
+    this.applyChampionAudioPlayback();
   }
 
   public toggleMute(): boolean {
@@ -544,12 +597,26 @@ class QuizAudioEngine {
     this.isBgmEnabled = enabled;
     const ctx = this.ensureContext();
     if (ctx && this.bgmGain) {
-      const target = enabled && !this.isInRound1 ? (this.isBgmDucked ? 0.06 : 0.24) : 0;
+      const target =
+        enabled && !this.isInRound1 && !this.isChampionScreenOpen
+          ? this.isBgmDucked
+            ? 0.06
+            : 0.24
+          : 0;
       this.bgmGain.gain.setTargetAtTime(target, ctx.currentTime, 0.08);
     }
-    if (enabled && !this.isInRound1 && !this.isMuted && this.bgmTimer === null) {
+    if (
+      enabled &&
+      !this.isInRound1 &&
+      !this.isChampionScreenOpen &&
+      !this.isMuted &&
+      this.bgmTimer === null
+    ) {
       this.startBgmLoop();
-    } else if ((!enabled || this.isInRound1) && this.bgmTimer !== null) {
+    } else if (
+      (!enabled || this.isInRound1 || this.isChampionScreenOpen) &&
+      this.bgmTimer !== null
+    ) {
       window.clearInterval(this.bgmTimer);
       this.bgmTimer = null;
     }
@@ -561,10 +628,10 @@ class QuizAudioEngine {
   }
 
   private startBgmLoop(): void {
-    if (this.bgmTimer !== null || this.isInRound1) return;
+    if (this.bgmTimer !== null || this.isInRound1 || this.isChampionScreenOpen) return;
     // 120 BPM sixteenth/eighth-note quiz show tension pulse (250ms per 8th note)
     this.bgmTimer = window.setInterval(() => {
-      if (this.isMuted || !this.isBgmEnabled || this.isInRound1) return;
+      if (this.isMuted || !this.isBgmEnabled || this.isInRound1 || this.isChampionScreenOpen) return;
       if (!this.ctx || this.ctx.state !== 'running' || !this.bgmGain) return;
       this.scheduleBgmStep(this.ctx, this.bgmGain, this.stepIndex);
       this.stepIndex = (this.stepIndex + 1) % 32;
@@ -865,96 +932,172 @@ class QuizAudioEngine {
     osc.stop(now + 0.09);
   }
 
-  public playTimeUp(): void {
+  private stopActiveBuzzer(): void {
+    if (this.activeBuzzerStop) {
+      const stopFn = this.activeBuzzerStop;
+      this.activeBuzzerStop = null;
+      stopFn();
+    }
+  }
+
+  /**
+   * Synthesizes a loud, piercing, continuous TV quiz-show horn ("Teeeeeeeeeeeeeet")
+   * using layered high-pitched sawtooth & square oscillators (800-1200 Hz core),
+   * rock-steady sustain (1.0-1.5s), short crisp release, and dedicated compression.
+   */
+  private playLongQuizHorn(config: {
+    durationSec: number;
+    releaseSec: number;
+    layers: Array<{ freq: number; type: OscillatorType; gain: number }>;
+    lowpassHz: number;
+    presenceHz: number;
+  }): void {
     const ctx = this.ensureContext();
-    if (!ctx || !this.sfxGain || !this.masterGain || this.isMuted) return;
-    const now = ctx.currentTime;
+    if (!ctx || !this.buzzerBusGain || this.isMuted) return;
 
-    // Dramatic 2-stage TV Quiz Show Time-Up Horn / Buzzer
-    const pulses = [
-      { start: 0.0, dur: 0.24, f1: 220, f2: 207.65 },
-      { start: 0.28, dur: 0.72, f1: 164.81, f2: 155.56 },
-    ];
+    const triggerHorn = () => {
+      if (this.isMuted || !this.ctx || !this.buzzerBusGain) return;
+      this.stopActiveBuzzer();
 
-    pulses.forEach(({ start, dur, f1, f2 }) => {
-      [f1, f2].forEach((freq) => {
-        const t = now + start;
-        const osc = ctx.createOscillator();
-        const filter = ctx.createBiquadFilter();
-        const env = ctx.createGain();
+      const now = this.ctx.currentTime;
+      const attackSec = 0.008;
+      const totalDur = config.durationSec;
+      const sustainEnd = Math.max(attackSec + 0.2, totalDur - config.releaseSec);
 
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(freq, t);
-        osc.frequency.linearRampToValueAtTime(freq * 0.9, t + dur);
+      // Duck BGM across the entire horn duration so the buzzer commands the room
+      this.duckBgm(true);
+      this.duckRestoreTimer = window.setTimeout(() => {
+        if (!this.activeVoiceSource && !this.activeUtterance) {
+          this.duckBgm(false);
+        }
+      }, Math.ceil(totalDur * 1000) + 220);
 
-        filter.type = 'lowpass';
-        filter.frequency.setValueAtTime(980, t);
+      // Master envelope for uninterrupted flat sustain + crisp short release
+      const hornEnvelope = this.ctx.createGain();
+      hornEnvelope.gain.setValueAtTime(0.0001, now);
+      hornEnvelope.gain.linearRampToValueAtTime(1.0, now + attackSec);
+      hornEnvelope.gain.setValueAtTime(1.0, now + sustainEnd);
+      hornEnvelope.gain.linearRampToValueAtTime(0.0001, now + totalDur);
 
-        env.gain.setValueAtTime(0.001, t);
-        env.gain.linearRampToValueAtTime(0.45, t + 0.015);
-        env.gain.setValueAtTime(0.38, t + dur * 0.65);
-        env.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      // Bright horn tone shaping: sharp TV-buzzer cut without harsh digital aliasing
+      const lowpass = this.ctx.createBiquadFilter();
+      lowpass.type = 'lowpass';
+      lowpass.frequency.setValueAtTime(config.lowpassHz, now);
+      lowpass.Q.setValueAtTime(1.2, now);
 
-        osc.connect(filter);
-        filter.connect(env);
-        env.connect(this.sfxGain!);
+      const presence = this.ctx.createBiquadFilter();
+      presence.type = 'peaking';
+      presence.frequency.setValueAtTime(config.presenceHz, now);
+      presence.gain.setValueAtTime(3.5, now);
+      presence.Q.setValueAtTime(1.0, now);
 
-        osc.start(t);
-        osc.stop(t + dur + 0.03);
+      lowpass.connect(presence);
+      presence.connect(hornEnvelope);
+      hornEnvelope.connect(this.buzzerBusGain);
+
+      const oscillators: OscillatorNode[] = [];
+      config.layers.forEach(({ freq, type, gain }) => {
+        const osc = this.ctx!.createOscillator();
+        const layerGain = this.ctx!.createGain();
+
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        layerGain.gain.setValueAtTime(gain, now);
+
+        osc.connect(layerGain);
+        layerGain.connect(lowpass);
+
+        osc.start(now);
+        osc.stop(now + totalDur + 0.03);
+        oscillators.push(osc);
       });
+
+      let stopped = false;
+      const cleanup = () => {
+        if (stopped) return;
+        stopped = true;
+        const stopAt = this.ctx ? this.ctx.currentTime : now;
+        try {
+          hornEnvelope.gain.cancelScheduledValues(stopAt);
+          hornEnvelope.gain.setValueAtTime(Math.max(hornEnvelope.gain.value, 0.0001), stopAt);
+          hornEnvelope.gain.linearRampToValueAtTime(0.0001, stopAt + 0.015);
+        } catch {
+          // Ignore parameter automation errors if context closed
+        }
+        oscillators.forEach((osc) => {
+          try {
+            osc.stop(stopAt + 0.02);
+          } catch {
+            // Ignore if already stopped
+          }
+        });
+      };
+
+      this.activeBuzzerStop = cleanup;
+
+      if (oscillators.length > 0) {
+        oscillators[0].onended = () => {
+          if (this.activeBuzzerStop === cleanup) {
+            this.activeBuzzerStop = null;
+          }
+          try {
+            lowpass.disconnect();
+            presence.disconnect();
+            hornEnvelope.disconnect();
+          } catch {
+            // Ignore disconnect errors
+          }
+        };
+      }
+    };
+
+    if (ctx.state === 'running') {
+      triggerHorn();
+    } else {
+      ctx
+        .resume()
+        .then(() => {
+          triggerHorn();
+        })
+        .catch(() => {});
+    }
+  }
+
+  /**
+   * Loud, continuous high-pitched TV quiz-show time-up horn ("Teeeeeeeeeeeeeet", ~1.45s)
+   * with uninterrupted sustain and crisp short release.
+   */
+  public playTimeUp(): void {
+    this.playLongQuizHorn({
+      durationSec: 1.45,
+      releaseSec: 0.08,
+      lowpassHz: 4400,
+      presenceHz: 2000,
+      layers: [
+        { freq: 880.0, type: 'sawtooth', gain: 0.64 }, // A5 commanding horn core
+        { freq: 885.5, type: 'square', gain: 0.52 }, // Detuned electric klakson thickness
+        { freq: 1046.5, type: 'square', gain: 0.30 }, // C6 sharp high-pitched urgent edge
+        { freq: 440.0, type: 'sawtooth', gain: 0.20 }, // Lower octave body for room speakers
+      ],
     });
   }
 
   /**
-   * High-pitched electronic quiz-show buzzer sound (1046 Hz - 1568 Hz)
-   * with fast attack and crisp resonant decay to cut sharply above all other audio.
+   * Loud, high-pitched continuous TV quiz-show team buzzer ("Teeeeeeeeeeeeeet", ~1.28s)
+   * using layered sawtooth + square oscillators (988-1175 Hz) through a DynamicsCompressorNode.
    */
   public playHighPitchBuzzer(): void {
-    const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain || this.isMuted) return;
-    const now = ctx.currentTime;
-
-    // Briefly duck BGM so the live buzzer cuts clearly through background music
-    this.duckBgm(true);
-    this.duckRestoreTimer = window.setTimeout(() => {
-      if (!this.activeVoiceSource && !this.activeUtterance) {
-        this.duckBgm(false);
-      }
-    }, 700);
-
-    // Primary high-pitched electronic bell triad (C6 1046.5 Hz, E6 1318.5 Hz, G6 1568 Hz)
-    const layers: Array<{
-      freq: number;
-      type: OscillatorType;
-      start: number;
-      dur: number;
-      peak: number;
-    }> = [
-      { freq: 1046.5, type: 'triangle', start: 0.0, dur: 0.56, peak: 0.42 },
-      { freq: 1318.51, type: 'triangle', start: 0.0, dur: 0.52, peak: 0.36 },
-      { freq: 1567.98, type: 'sine', start: 0.0, dur: 0.62, peak: 0.48 },
-      // Second sharp electronic ring accent for unmistakable first-press buzz
-      { freq: 1567.98, type: 'triangle', start: 0.075, dur: 0.48, peak: 0.38 },
-      { freq: 1396.91, type: 'sine', start: 0.075, dur: 0.22, peak: 0.16 },
-    ];
-
-    layers.forEach(({ freq, type, start, dur, peak }) => {
-      const t = now + start;
-      const osc = ctx.createOscillator();
-      const env = ctx.createGain();
-
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, t);
-
-      env.gain.setValueAtTime(0.001, t);
-      env.gain.linearRampToValueAtTime(peak, t + 0.005);
-      env.gain.exponentialRampToValueAtTime(peak * 0.45, t + 0.14);
-      env.gain.exponentialRampToValueAtTime(0.001, t + dur);
-
-      osc.connect(env);
-      env.connect(this.masterGain!);
-      osc.start(t);
-      osc.stop(t + dur + 0.02);
+    this.playLongQuizHorn({
+      durationSec: 1.28,
+      releaseSec: 0.07,
+      lowpassHz: 4600,
+      presenceHz: 2200,
+      layers: [
+        { freq: 987.77, type: 'sawtooth', gain: 0.62 }, // B5 piercing TV quiz-show horn
+        { freq: 993.5, type: 'square', gain: 0.50 }, // Detuned electric buzzer reed resonance
+        { freq: 1174.66, type: 'square', gain: 0.28 }, // D6 bright high-pitched cut
+        { freq: 493.88, type: 'sawtooth', gain: 0.18 }, // Subtle body support for PID/Smart Board
+      ],
     });
   }
 
@@ -1097,6 +1240,117 @@ class QuizAudioEngine {
       osc.start(t);
       osc.stop(t + dur + 0.04);
     });
+  }
+
+  private ensureChampionAudio(): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    if (!this.championAudio) {
+      const audio = new Audio(QuizAudioEngine.CHAMPION_AUDIO_URL);
+      audio.loop = true;
+      audio.preload = 'auto';
+      audio.volume = QuizAudioEngine.CHAMPION_AUDIO_VOLUME;
+      audio.addEventListener('ended', () => {
+        if (this.isChampionScreenOpen && !this.isMuted) {
+          audio.currentTime = 0;
+          audio.play().catch(() => {});
+        }
+      });
+      this.championAudio = audio;
+    }
+    return this.championAudio;
+  }
+
+  public preloadChampionAudio(): void {
+    this.ensureChampionAudio();
+  }
+
+  private applyChampionAudioPlayback(): void {
+    const audio = this.championAudio;
+    const shouldPlay = this.isChampionScreenOpen && !this.isMuted;
+
+    if (shouldPlay) {
+      const el = this.ensureChampionAudio();
+      if (!el) return;
+      el.loop = true;
+      el.muted = false;
+      el.volume = QuizAudioEngine.CHAMPION_AUDIO_VOLUME;
+      if (el.paused) {
+        el.play().catch(() => {});
+      }
+      return;
+    }
+
+    if (audio) {
+      if (!audio.paused) {
+        audio.pause();
+      }
+      if (!this.isChampionScreenOpen) {
+        try {
+          audio.currentTime = 0;
+        } catch {
+          // Ignore seek errors before audio metadata loads
+        }
+      }
+    }
+  }
+
+  /**
+   * Starts the linked celebration MP3 soundtrack when opening the Champion screen
+   * and pauses regular synthesized BGM so only the victory theme plays.
+   */
+  public startChampionCelebrationAudio(): void {
+    this.isChampionScreenOpen = true;
+    this.stopVoice();
+    this.stopRound3QuestionReveal();
+
+    // Suppress regular synthesized BGM while the celebration screen is open
+    if (this.bgmTimer !== null) {
+      window.clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+    if (this.ctx && this.bgmGain) {
+      this.bgmGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+    }
+
+    const audio = this.ensureChampionAudio();
+    if (!audio) return;
+
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+    } catch {
+      // Ignore seek errors before audio metadata loads
+    }
+
+    if (!this.isMuted) {
+      audio.loop = true;
+      audio.muted = false;
+      audio.volume = QuizAudioEngine.CHAMPION_AUDIO_VOLUME;
+      audio.play().catch(() => {});
+    }
+  }
+
+  /**
+   * Immediately stops the Champion celebration MP3 soundtrack and restores normal BGM
+   * when exiting the celebration screen.
+   */
+  public stopChampionCelebrationAudio(): void {
+    if (!this.isChampionScreenOpen && (!this.championAudio || this.championAudio.paused)) {
+      return;
+    }
+    this.isChampionScreenOpen = false;
+    this.applyChampionAudioPlayback();
+
+    // Restore synthesized BGM outside Babak 1 if enabled and unmuted
+    if (!this.isInRound1) {
+      if (this.ctx && this.bgmGain) {
+        const target = this.isBgmEnabled ? (this.isBgmDucked ? 0.06 : 0.24) : 0;
+        this.bgmGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
+      }
+      if (this.ctx && this.isBgmEnabled && !this.isMuted && this.bgmTimer === null) {
+        this.startBgmLoop();
+      }
+    }
   }
 }
 

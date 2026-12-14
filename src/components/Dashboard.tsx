@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Trophy, Grid3X3, ListChecks, Zap, ArrowRight, ShieldCheck, Building2, Crown } from 'lucide-react';
 import { ActiveRoute, GameData, Team } from '../types/game';
 import { TEAM_COLOR_STYLES } from '../data/defaultData';
@@ -53,10 +53,26 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, activeTeams, onNavig
     (t) => t.scores.round1 + t.scores.round2 + t.scores.round3 === highestScore
   );
 
+  useEffect(() => {
+    if (allRoundsCompleted) {
+      quizAudio.preloadChampionAudio();
+    }
+  }, [allRoundsCompleted]);
+
+  useEffect(() => {
+    return () => {
+      quizAudio.stopChampionCelebrationAudio();
+    };
+  }, []);
+
   const handleOpenChampionModal = () => {
-    quizAudio.unlockAndStartBgm();
-    quizAudio.playChampionFanfare();
+    quizAudio.startChampionCelebrationAudio();
     setShowChampionModal(true);
+  };
+
+  const handleCloseChampionModal = () => {
+    quizAudio.stopChampionCelebrationAudio();
+    setShowChampionModal(false);
   };
 
   const handleNav = (route: ActiveRoute) => {
@@ -410,7 +426,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ data, activeTeams, onNavig
         isOpen={showChampionModal}
         championTeams={championTeams}
         institutionName={data.institutionName}
-        onClose={() => setShowChampionModal(false)}
+        onClose={handleCloseChampionModal}
       />
     </div>
   );

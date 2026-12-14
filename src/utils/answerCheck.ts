@@ -152,12 +152,96 @@ function computeStringSimilarity(a: string, b: string): number {
   return Math.max(0, 1 - dist / maxLen);
 }
 
+function computeWordSimilarity(inputWord: string, expectedWord: string): number {
+  if (!inputWord && !expectedWord) return 1;
+  if (!inputWord || !expectedWord) return 0;
+  if (inputWord === expectedWord) return 1;
+
+  // Words containing numbers must match numerically/exactly (e.g. "1" vs "2" must never fuzzy-match)
+  if (/\d/.test(inputWord) || /\d/.test(expectedWord)) {
+    return inputWord === expectedWord ? 1 : 0;
+  }
+
+  const directSim = computeStringSimilarity(inputWord, expectedWord);
+  const indoInput = normalizeIndonesianSpelling(inputWord);
+  const indoExpected = normalizeIndonesianSpelling(expectedWord);
+  const indoSim = computeStringSimilarity(indoInput, indoExpected);
+
+  return Math.max(directSim, indoSim);
+}
+
+/**
+ * Checks multi-word answers word-by-word.
+ * Every single word MUST have accuracy strictly above `minSimilarity` (> 75%).
+ * If any word is missing, extra, or <= 75% accurate, the whole answer is rejected.
+ */
+function evaluateMultiWordMatch(
+  inputWords: string[],
+  expectedWords: string[],
+  minSimilarity: number
+): { passed: boolean; minWordSimilarity: number } {
+  const n = expectedWords.length;
+  if (inputWords.length !== n || n === 0) {
+    return { passed: false, minWordSimilarity: 0 };
+  }
+
+  const eps = 1e-9;
+
+  // 1. Positional (in-order) per-word check
+  let inOrderMin = 1;
+  let inOrderAllPass = true;
+  for (let i = 0; i < n; i++) {
+    const sim = computeWordSimilarity(inputWords[i], expectedWords[i]);
+    if (sim < inOrderMin) inOrderMin = sim;
+    if (sim <= minSimilarity + eps) {
+      inOrderAllPass = false;
+    }
+  }
+  if (inOrderAllPass) {
+    return { passed: true, minWordSimilarity: inOrderMin };
+  }
+
+  // 2. Order-insensitive 1-to-1 bijection check (e.g. "Hatta Soekarno" vs "Soekarno Hatta"),
+  // still requiring EVERY paired word to individually exceed minSimilarity (> 75%).
+  if (n <= 6) {
+    const simMatrix: number[][] = Array.from({ length: n }, (_, i) =>
+      Array.from({ length: n }, (_, j) => computeWordSimilarity(inputWords[i], expectedWords[j]))
+    );
+    const used = new Array<boolean>(n).fill(false);
+    let bestMin = -1;
+
+    const search = (row: number, currentMin: number): void => {
+      if (currentMin <= bestMin) return;
+      if (row === n) {
+        bestMin = currentMin;
+        return;
+      }
+      for (let col = 0; col < n; col++) {
+        if (used[col]) continue;
+        const sim = simMatrix[row][col];
+        if (sim <= minSimilarity + eps) continue;
+        used[col] = true;
+        search(row + 1, Math.min(currentMin, sim));
+        used[col] = false;
+      }
+    };
+
+    search(0, 1);
+    if (bestMin > minSimilarity + eps) {
+      return { passed: true, minWordSimilarity: bestMin };
+    }
+  }
+
+  return { passed: false, minWordSimilarity: inOrderMin };
+}
+
 /**
  * Evaluates a short-answer response for Round 3 with spelling-error tolerance.
  * - Purely numeric expected answers require exact numeric equivalence.
- * - Text answers accept responses with >= 75% similarity (default) across
- *   Damerau-Levenshtein distance, space/punctuation normalization, word-order
- *   matching, and classic Indonesian spelling variations (oe/u, dj/j, tj/c).
+ * - Single-word text answers accept responses with >= 75% similarity.
+ * - Multi-word text answers (> 1 word) are validated word-by-word:
+ *   EVERY word must achieve accuracy strictly > 75%; if any word is wrong,
+ *   the entire answer is rejected as incorrect.
  */
 export function evaluateAnswerWithTolerance(
   userInput: string,
@@ -181,11 +265,13 @@ export function evaluateAnswerWithTolerance(
 
   const fuzzyInput = normalizeFuzzyText(userInput);
   const compactInput = fuzzyInput.replace(/\s+/g, '');
-  const inputWords = fuzzyInput ? fuzzyInput.split(' ') : [];
+  const inputWords = fuzzyInput ? fuzzyInput.split(' ').filter(Boolean) : [];
   const inputNums = extractNumericTokens(normalizedInput);
 
-  let bestSimilarity = 0;
-  let bestVariant = rawVariants[0];
+  let bestPassedSimilarity = -1;
+  let bestPassedVariant = rawVariants[0];
+  let bestFailedSimilarity = 0;
+  let bestFailedVariant = rawVariants[0];
 
   for (const rawVariant of rawVariants) {
     const normalizedVariant = normalizeAnswerToken(rawVariant);
@@ -246,37 +332,53 @@ export function evaluateAnswerWithTolerance(
       };
     }
 
-    const directSim = computeStringSimilarity(fuzzyInput, fuzzyExpected);
-    const compactSim = computeStringSimilarity(compactInput, compactExpected);
+    const expectedWords = fuzzyExpected.split(' ').filter(Boolean);
 
-    let sortedSim = 0;
-    const expectedWords = fuzzyExpected.split(' ');
-    if (inputWords.length >= 2 && inputWords.length === expectedWords.length) {
-      const sortedInput = [...inputWords].sort().join(' ');
-      const sortedExpected = [...expectedWords].sort().join(' ');
-      sortedSim = computeStringSimilarity(sortedInput, sortedExpected);
-    }
-
-    const indoCompactInput = normalizeIndonesianSpelling(compactInput);
-    const indoCompactExpected = normalizeIndonesianSpelling(compactExpected);
-    const indoSim = computeStringSimilarity(indoCompactInput, indoCompactExpected);
-
-    const variantSim = Math.max(directSim, compactSim, sortedSim, indoSim);
-
-    if (variantSim > bestSimilarity) {
-      bestSimilarity = variantSim;
-      bestVariant = rawVariant;
+    if (expectedWords.length > 1) {
+      // Multi-word answer: EVERY word must individually achieve accuracy > 75%
+      const multiCheck = evaluateMultiWordMatch(inputWords, expectedWords, minSimilarity);
+      if (multiCheck.passed) {
+        if (multiCheck.minWordSimilarity > bestPassedSimilarity) {
+          bestPassedSimilarity = multiCheck.minWordSimilarity;
+          bestPassedVariant = rawVariant;
+        }
+      } else if (multiCheck.minWordSimilarity > bestFailedSimilarity) {
+        bestFailedSimilarity = multiCheck.minWordSimilarity;
+        bestFailedVariant = rawVariant;
+      }
+    } else if (expectedWords.length === 1) {
+      // Single-word answer: reject if user added extra unrelated words
+      if (inputWords.length !== 1) {
+        continue;
+      }
+      const wordSim = computeWordSimilarity(inputWords[0], expectedWords[0]);
+      if (wordSim + 1e-9 >= minSimilarity) {
+        if (wordSim > bestPassedSimilarity) {
+          bestPassedSimilarity = wordSim;
+          bestPassedVariant = rawVariant;
+        }
+      } else if (wordSim > bestFailedSimilarity) {
+        bestFailedSimilarity = wordSim;
+        bestFailedVariant = rawVariant;
+      }
     }
   }
 
-  const passed = bestSimilarity + 1e-9 >= minSimilarity;
-  const similarityPercent = Math.min(100, Math.round(bestSimilarity * 100));
+  if (bestPassedSimilarity >= 0) {
+    const similarityPercent = Math.min(100, Math.round(bestPassedSimilarity * 100));
+    return {
+      isCorrect: true,
+      isFuzzyMatch: similarityPercent < 100,
+      similarityPercent,
+      matchedVariant: bestPassedVariant,
+    };
+  }
 
   return {
-    isCorrect: passed,
-    isFuzzyMatch: passed,
-    similarityPercent,
-    matchedVariant: bestVariant,
+    isCorrect: false,
+    isFuzzyMatch: false,
+    similarityPercent: Math.min(100, Math.round(bestFailedSimilarity * 100)),
+    matchedVariant: bestFailedVariant,
   };
 }
 

@@ -185,17 +185,21 @@ export const FullGameKeyboard: React.FC<FullGameKeyboardProps> = ({
   };
 
   const keyBase =
-    'flex items-center justify-center rounded-lg border border-slate-700/80 bg-[#15223C] font-semibold text-slate-100 transition-all duration-150 hover:border-amber-400/60 hover:bg-[#1E3156] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400';
+    'flex items-center justify-center rounded-lg border border-slate-700/80 bg-[#15223C] font-bold text-slate-100 transition-all duration-150 hover:border-amber-400/60 hover:bg-[#1E3156] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400';
 
-  const symHeight = compact ? 'h-8 xl:h-9 text-sm xl:text-base' : 'h-10 text-base';
-  const numHeight = compact ? 'h-8 xl:h-10 text-base xl:text-lg' : 'h-11 text-lg';
-  const letterHeight = compact ? 'h-8 xl:h-10 text-sm xl:text-base' : 'h-11 text-base';
-  const actionHeight = compact ? 'h-9 xl:h-11' : 'h-12';
+  const symHeight = compact ? 'h-8 xl:h-9 text-xs xl:text-sm' : 'h-9 text-sm';
+  const numHeight = compact ? 'h-9 xl:h-10 text-sm xl:text-base' : 'h-10 text-base';
+  const letterHeight = compact ? 'h-9 xl:h-10 text-sm xl:text-base' : 'h-10 text-base';
+  const actionHeight = compact ? 'h-9 xl:h-10' : 'h-11';
 
   return (
-    <div className={`${compact ? 'space-y-1.5' : 'space-y-2.5'} select-none`}>
+    <div
+      className={`mx-auto w-full max-w-[56rem] rounded-xl border border-slate-700/65 bg-[#070D19]/72 p-2 ${
+        compact ? 'space-y-1' : 'space-y-1.5'
+      } select-none`}
+    >
       {/* Row 1: Math Symbols */}
-      <div className="grid grid-cols-7 sm:grid-cols-14 gap-1.5">
+      <div className="grid grid-cols-7 sm:grid-cols-14 gap-1">
         {MATH_SYMBOLS.map((sym) => (
           <button
             key={sym}
@@ -210,14 +214,14 @@ export const FullGameKeyboard: React.FC<FullGameKeyboardProps> = ({
       </div>
 
       {/* Row 2: Digits 0-9 */}
-      <div className="grid grid-cols-10 gap-1.5">
+      <div className="grid grid-cols-10 gap-1">
         {NUMBER_ROW.map((num) => (
           <button
             key={num}
             type="button"
             disabled={disabled}
             onClick={() => append(num)}
-            className={`${keyBase} ${numHeight} font-mono-num font-bold`}
+            className={`${keyBase} ${numHeight} font-mono-num`}
           >
             {num}
           </button>
@@ -225,8 +229,8 @@ export const FullGameKeyboard: React.FC<FullGameKeyboardProps> = ({
       </div>
 
       {/* Row 3-5: QWERTY Letters */}
-      <div className="space-y-1.5">
-        <div className="grid grid-cols-10 gap-1.5">
+      <div className="space-y-1">
+        <div className="grid grid-cols-10 gap-1">
           {LETTER_ROWS[0].map((ch) => (
             <button
               key={ch}
@@ -240,7 +244,7 @@ export const FullGameKeyboard: React.FC<FullGameKeyboardProps> = ({
           ))}
         </div>
 
-        <div className="mx-auto grid max-w-[92%] grid-cols-9 gap-1.5">
+        <div className="mx-auto grid max-w-[90%] grid-cols-9 gap-1">
           {LETTER_ROWS[1].map((ch) => (
             <button
               key={ch}
@@ -254,7 +258,7 @@ export const FullGameKeyboard: React.FC<FullGameKeyboardProps> = ({
           ))}
         </div>
 
-        <div className="mx-auto flex max-w-[96%] items-center justify-center gap-1.5">
+        <div className="mx-auto flex max-w-[94%] items-center justify-center gap-1">
           {LETTER_ROWS[2].map((ch) => (
             <button
               key={ch}
@@ -270,7 +274,7 @@ export const FullGameKeyboard: React.FC<FullGameKeyboardProps> = ({
             type="button"
             disabled={disabled || !value}
             onClick={handleBackspace}
-            className={`flex ${letterHeight} items-center justify-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#1E2B48] px-3.5 text-xs sm:text-sm font-semibold text-slate-200 transition-all duration-150 hover:border-rose-400/60 hover:bg-rose-950/50 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400`}
+            className={`flex ${letterHeight} items-center justify-center gap-1 rounded-lg border border-slate-700/80 bg-[#1E2B48] px-3 text-xs sm:text-sm font-semibold text-slate-200 transition-all duration-150 hover:border-rose-400/60 hover:bg-rose-950/50 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400`}
             aria-label="Hapus karakter terakhir"
           >
             <Delete className="h-4 w-4" />
@@ -280,14 +284,14 @@ export const FullGameKeyboard: React.FC<FullGameKeyboardProps> = ({
       </div>
 
       {/* Bottom Action Bar: Clear, Space, Submit */}
-      <div className={`grid grid-cols-12 gap-2 ${compact ? 'pt-0.5' : 'pt-1'}`}>
+      <div className="grid grid-cols-12 gap-1 pt-0.5">
         <button
           type="button"
           disabled={disabled || !value}
           onClick={handleClear}
-          className={`col-span-3 flex ${actionHeight} items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-[#15223C] text-xs sm:text-sm font-semibold text-slate-300 transition-all duration-150 hover:border-slate-500 hover:bg-slate-800 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40`}
+          className={`col-span-3 flex ${actionHeight} items-center justify-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#15223C] text-xs sm:text-sm font-semibold text-slate-300 transition-all duration-150 hover:border-slate-500 hover:bg-slate-800 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40`}
         >
-          <RotateCcw className="h-4 w-4" />
+          <RotateCcw className="h-3.5 w-3.5" />
           <span>Bersihkan</span>
         </button>
 
@@ -295,7 +299,7 @@ export const FullGameKeyboard: React.FC<FullGameKeyboardProps> = ({
           type="button"
           disabled={disabled}
           onClick={() => append(' ')}
-          className={`col-span-5 flex ${actionHeight} items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-[#15223C] text-xs sm:text-sm font-semibold text-slate-200 transition-all duration-150 hover:border-amber-400/60 hover:bg-[#1E3156] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40`}
+          className={`col-span-5 flex ${actionHeight} items-center justify-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#15223C] text-xs sm:text-sm font-semibold text-slate-200 transition-all duration-150 hover:border-amber-400/60 hover:bg-[#1E3156] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40`}
         >
           <Space className="h-4 w-4" />
           <span>Spasi</span>
@@ -308,7 +312,7 @@ export const FullGameKeyboard: React.FC<FullGameKeyboardProps> = ({
             quizAudio.playClick();
             onSubmit();
           }}
-          className={`col-span-4 flex ${actionHeight} items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 text-sm sm:text-base font-bold text-slate-950 transition-all duration-150 hover:bg-amber-300 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400`}
+          className={`col-span-4 flex ${actionHeight} items-center justify-center gap-1.5 rounded-lg bg-amber-400 px-3 text-xs sm:text-sm font-bold text-slate-950 transition-all duration-150 hover:bg-amber-300 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400`}
         >
           <Send className="h-4 w-4" />
           <span>Kirim</span>

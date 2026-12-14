@@ -48,16 +48,28 @@ export const ChampionModal: React.FC<ChampionModalProps> = ({
   );
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      quizAudio.stopChampionCelebrationAudio();
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        quizAudio.stopChampionCelebrationAudio();
         quizAudio.playClick();
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [isOpen, onClose]);
+
+  useEffect(() => {
+    return () => {
+      quizAudio.stopChampionCelebrationAudio();
+    };
+  }, []);
 
   if (!isOpen || championTeams.length === 0) return null;
 
@@ -71,6 +83,7 @@ export const ChampionModal: React.FC<ChampionModalProps> = ({
   const primaryStyle = TEAM_COLOR_STYLES[primaryWinner.color];
 
   const handleClose = () => {
+    quizAudio.stopChampionCelebrationAudio();
     quizAudio.playClick();
     onClose();
   };

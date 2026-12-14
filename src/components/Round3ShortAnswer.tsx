@@ -465,7 +465,7 @@ export const Round3ShortAnswer: React.FC<Round3ShortAnswerProps> = ({
               Babak 3: Soal Isian Rebutan
             </h1>
             <p className="mt-0.5 text-xs text-slate-200/90 truncate drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
-              Benar +{currentQuestion?.pointsCorrect ?? 200} · Salah −{currentQuestion?.pointsWrong ?? 100} · Toleransi ejaan ≥ 75% · Selesai {resolvedCount}/{questions.length}
+              Benar +{currentQuestion?.pointsCorrect ?? 200} · Salah −{currentQuestion?.pointsWrong ?? 100} · Akurasi per kata &gt; 75% · Selesai {resolvedCount}/{questions.length}
             </p>
           </div>
         </div>
@@ -854,8 +854,8 @@ export const Round3ShortAnswer: React.FC<Round3ShortAnswerProps> = ({
                     </p>
                     {acceptedMatchByQuestionId[currentQuestion.id]?.isFuzzyMatch && (
                       <p className="text-xs font-semibold text-amber-200">
-                        Jawaban tim: &ldquo;{acceptedMatchByQuestionId[currentQuestion.id].typedAnswer}&rdquo; · Kemiripan{' '}
-                        {acceptedMatchByQuestionId[currentQuestion.id].similarityPercent}% (diterima sebagai benar ≥ 75%)
+                        Jawaban tim: &ldquo;{acceptedMatchByQuestionId[currentQuestion.id].typedAnswer}&rdquo; · Akurasi tiap kata{' '}
+                        {acceptedMatchByQuestionId[currentQuestion.id].similarityPercent}% (diterima sebagai benar &gt; 75%)
                       </p>
                     )}
                     {currentQuestion.explanation && (

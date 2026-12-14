@@ -29,6 +29,7 @@ import { Dashboard } from './components/Dashboard';
 import { Round1Matrix } from './components/Round1Matrix';
 import { Round2MultipleChoice } from './components/Round2MultipleChoice';
 import { Round3MatchDetail, Round3ShortAnswer } from './components/Round3ShortAnswer';
+import { RoundIntroGate } from './components/RoundIntroGate';
 import { TeacherPanel } from './components/TeacherPanel';
 import { FeedbackOverlay } from './components/FeedbackOverlay';
 import { BuzzerOverlay } from './components/BuzzerOverlay';
@@ -124,6 +125,7 @@ function loadInitialGameData(): GameData {
 export default function App() {
   const [gameData, setGameData] = useState<GameData>(() => loadInitialGameData());
   const [route, setRoute] = useState<ActiveRoute>('dashboard');
+  const [isRoundStageRevealed, setIsRoundStageRevealed] = useState(false);
   const [teacherUnlocked, setTeacherUnlocked] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackBannerState | null>(null);
   const [isMuted, setIsMuted] = useState(false);
@@ -445,6 +447,9 @@ export default function App() {
         prev.round1TimerStatus === 'running' ? { ...prev, round1TimerStatus: 'paused' } : prev
       );
     }
+    if (next !== route) {
+      setIsRoundStageRevealed(false);
+    }
     setRoute(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -664,7 +669,7 @@ export default function App() {
       ),
     }));
     const subtitle = matchDetail?.isFuzzyMatch
-      ? `Jawaban "${matchDetail.typedAnswer}" mendekati kunci (${matchDetail.similarityPercent}% ≥ 75%) — diterima sebagai BENAR!`
+      ? `Jawaban "${matchDetail.typedAnswer}" memenuhi akurasi tiap kata (${matchDetail.similarityPercent}% > 75%) — diterima sebagai BENAR!`
       : 'Poin besar Babak Rebutan diraih!';
     triggerFeedback('correct', team.name, points, subtitle);
   };
@@ -808,9 +813,11 @@ export default function App() {
     { route: 'dashboard', src: '/assets/aistudio/Gambar_1_56a4e327.jpeg' },
     { route: 'round1', src: '/assets/aistudio/Gambar_2_8a8b8608.jpeg' },
     { route: 'round2', src: '/assets/aistudio/Gambar_3_63438103.jpeg' },
-    { route: 'round3', src: '/assets/aistudio/Gambar_4_1d4a97bb.jpeg' },
+    { route: 'round3', src: '/assets/aistudio/Gemini_Generated_Image_3fzxdd3fzxdd3fzx_2152c8d0.jpeg' },
   ];
   const hasStageBackground = routeBackgrounds.some((bg) => bg.route === route);
+  const isRoundRoute = route === 'round1' || route === 'round2' || route === 'round3';
+  const isShowingRoundIntro = isRoundRoute && !isRoundStageRevealed;
 
   return (
     <div className="relative min-h-screen bg-[#070D19] text-slate-100 flex flex-col">
@@ -832,8 +839,18 @@ export default function App() {
             }`}
           />
         ))}
-        <div className="absolute inset-0 bg-gradient-to-b from-[#070D19]/60 via-[#070D19]/46 to-[#070D19]/78" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_24%,rgba(7,13,25,0.52)_100%)]" />
+        <div
+          className={`absolute inset-0 transition-opacity duration-500 ${
+            isShowingRoundIntro
+              ? 'bg-gradient-to-b from-[#070D19]/16 via-transparent to-[#070D19]/52'
+              : 'bg-gradient-to-b from-[#070D19]/60 via-[#070D19]/46 to-[#070D19]/78'
+          }`}
+        />
+        <div
+          className={`absolute inset-0 transition-opacity duration-500 ${
+            isShowingRoundIntro ? 'opacity-15' : 'opacity-100'
+          } bg-[radial-gradient(ellipse_at_center,transparent_24%,rgba(7,13,25,0.52)_100%)]`}
+        />
       </div>
 
       {/* Strict 3-Zone Top Navigation Bar */}
@@ -941,54 +958,78 @@ export default function App() {
           <Dashboard data={gameData} activeTeams={activeTeams} onNavigate={navigate} />
         )}
 
-        {route === 'round1' && (
-          <Round1Matrix
-            questions={gameData.round1}
-            activeTeams={activeTeams}
-            durationSeconds={gameData.round1DurationSeconds}
-            remainingSeconds={gameData.round1RemainingSeconds}
-            timerStatus={gameData.round1TimerStatus}
-            onStartTimer={handleR1StartTimer}
-            onPauseTimer={handleR1PauseTimer}
-            onOpenQuestion={handleR1OpenQuestion}
-            onSolveQuestion={handleR1Solve}
-            onLockSkipQuestion={handleR1LockSkip}
-            onWrongAttempt={handleR1Wrong}
-            onBack={() => navigate('dashboard')}
-            onGoToRound2={() => navigate('round2')}
-          />
-        )}
+        {route === 'round1' &&
+          (!isRoundStageRevealed ? (
+            <RoundIntroGate
+              round="round1"
+              subtitle={`${gameData.round1.length} kotak soal hitungan cepat beserta poinnya. Selesaikan sebanyak mungkin sebelum waktu habis.`}
+              onReveal={() => setIsRoundStageRevealed(true)}
+              onBack={() => navigate('dashboard')}
+            />
+          ) : (
+            <Round1Matrix
+              questions={gameData.round1}
+              activeTeams={activeTeams}
+              durationSeconds={gameData.round1DurationSeconds}
+              remainingSeconds={gameData.round1RemainingSeconds}
+              timerStatus={gameData.round1TimerStatus}
+              onStartTimer={handleR1StartTimer}
+              onPauseTimer={handleR1PauseTimer}
+              onOpenQuestion={handleR1OpenQuestion}
+              onSolveQuestion={handleR1Solve}
+              onLockSkipQuestion={handleR1LockSkip}
+              onWrongAttempt={handleR1Wrong}
+              onBack={() => navigate('dashboard')}
+              onGoToRound2={() => navigate('round2')}
+            />
+          ))}
 
-        {route === 'round2' && (
-          <Round2MultipleChoice
-            questions={gameData.round2}
-            activeTeams={activeTeams}
-            activeBuzz={activeBuzz}
-            onResetBuzzer={() => resetBuzzer(false)}
-            onBlockedBuzzerTeamsChange={setRound2BlockedBuzzerTeamIds}
-            onOpenQuestion={handleR2OpenQuestion}
-            onAnswerTurn={handleR2AnswerTurn}
-            onAnswerSteal={handleR2AnswerSteal}
-            onRevealAndResolve={handleR2RevealResolve}
-            onBack={() => navigate('dashboard')}
-          />
-        )}
+        {route === 'round2' &&
+          (!isRoundStageRevealed ? (
+            <RoundIntroGate
+              round="round2"
+              subtitle={`${gameData.teamCount} paket tim pilihan ganda 5 opsi (A–E). Soal yang salah pada giliran utama langsung terbuka untuk direbut tim lain.`}
+              onReveal={() => setIsRoundStageRevealed(true)}
+              onBack={() => navigate('dashboard')}
+            />
+          ) : (
+            <Round2MultipleChoice
+              questions={gameData.round2}
+              activeTeams={activeTeams}
+              activeBuzz={activeBuzz}
+              onResetBuzzer={() => resetBuzzer(false)}
+              onBlockedBuzzerTeamsChange={setRound2BlockedBuzzerTeamIds}
+              onOpenQuestion={handleR2OpenQuestion}
+              onAnswerTurn={handleR2AnswerTurn}
+              onAnswerSteal={handleR2AnswerSteal}
+              onRevealAndResolve={handleR2RevealResolve}
+              onBack={() => navigate('dashboard')}
+            />
+          ))}
 
-        {route === 'round3' && (
-          <Round3ShortAnswer
-            questions={gameData.round3}
-            activeTeams={activeTeams}
-            waitDurationSeconds={gameData.round3DurationSeconds}
-            answerDurationSeconds={gameData.round3AnswerDurationSeconds}
-            activeBuzz={activeBuzz}
-            onBlockedBuzzerTeamsChange={setRound3BlockedBuzzerTeamIds}
-            onOpenQuestion={handleR3OpenQuestion}
-            onCorrectAnswer={handleR3Correct}
-            onWrongAnswer={handleR3Wrong}
-            onRevealAndResolve={handleR3RevealResolve}
-            onBack={() => navigate('dashboard')}
-          />
-        )}
+        {route === 'round3' &&
+          (!isRoundStageRevealed ? (
+            <RoundIntroGate
+              round="round3"
+              subtitle={`${gameData.round3.length} soal isian rebutan penentuan juara. Adu cepat seluruh tim untuk meraih poin besar.`}
+              onReveal={() => setIsRoundStageRevealed(true)}
+              onBack={() => navigate('dashboard')}
+            />
+          ) : (
+            <Round3ShortAnswer
+              questions={gameData.round3}
+              activeTeams={activeTeams}
+              waitDurationSeconds={gameData.round3DurationSeconds}
+              answerDurationSeconds={gameData.round3AnswerDurationSeconds}
+              activeBuzz={activeBuzz}
+              onBlockedBuzzerTeamsChange={setRound3BlockedBuzzerTeamIds}
+              onOpenQuestion={handleR3OpenQuestion}
+              onCorrectAnswer={handleR3Correct}
+              onWrongAnswer={handleR3Wrong}
+              onRevealAndResolve={handleR3RevealResolve}
+              onBack={() => navigate('dashboard')}
+            />
+          ))}
 
         {route === 'teacher' && (
           <TeacherPanel
